@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Skills Chatbot</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    max-width: 760px;
+    margin: 2rem auto;
+    padding: 0 1rem;
+    color: #222;
+    background: #fff;
+  }
+  h1 { font-size: 1.25rem; margin: 0 0 0.25rem; }
+  .sub { color: #666; font-size: 0.85rem; margin-bottom: 0.75rem; }
+  #skills-bar {
+    font-size: 0.8rem;
+    color: #555;
+    background: #f4f4f6;
+    border: 1px solid #e3e3e7;
+    border-radius: 6px;
+    padding: 0.5rem 0.75rem;
+    margin-bottom: 0.75rem;
+    white-space: pre-wrap;
+  }
+  #chat {
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    padding: 1rem;
+    height: 60vh;
+    overflow-y: auto;
+    background: #fafafa;
+  }
+  .row { display: flex; margin: 0.4rem 0; }
+  .row.user { justify-content: flex-end; }
+  .msg {
+    max-width: 82%;
+    padding: 0.55rem 0.85rem;
+    border-radius: 10px;
+    line-height: 1.4;
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    font-size: 0.95rem;
+  }
+  .user .msg { background: #d8ebff; }
+  .assistant .msg { background: #fff; border: 1px solid #e3e3e7; }
+  .trace {
+    font-size: 0.78rem;
+    color: #777;
+    font-style: italic;
+    margin: 0.2rem 0 0.4rem 0.2rem;
+  }
+  form { display: flex; gap: 0.5rem; margin-top: 0.75rem; }
+  input[type=text] {
+    flex: 1;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid #ccc;
+    border-radius: 8px;
+    font-size: 1rem;
+    background: #fff;
+    color: #222;
+  }
+  button {
+    padding: 0.6rem 1.1rem;
+    border: 0;
+    background: #1565c0;
+    color: #fff;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 0.95rem;
+  }
+  button:disabled { background: #9aa; cursor: wait; }
+  .pending { opacity: 0.6; font-style: italic; }
+</style>
+</head>
+<body>
+  <h1>Skills Chatbot</h1>
+  <div class="sub">Ask anything in natural language. The agent decides on its own whether a skill applies.</div>
+  <div id="skills-bar">Loading skill index...</div>
+  <div id="chat"></div>
+  <form id="form" autocomplete="off">
+    <input type="text" id="input" placeholder="Try: write me a haiku about rain" autofocus>
+    <button id="send" type="submit">Send</button>
+  </form>
+
+<script>
+const chat = document.getElementById('chat');
+const form = document.getElementById('form');
+const input = document.getElementById('input');
+const send = document.getElementById('send');
+const skillsBar = document.getElementById('skills-bar');
+const history = [];
+
+function addMsg(role, text) {
+  const row = document.createElement('div');
+  row.className = 'row ' + role;
+  const msg = document.createElement('div');
+  msg.className = 'msg';
+  msg.textContent = text;
+  row.appendChild(msg);
+  chat.appendChild(row);
+  chat.scrollTop = chat.scrollHeight;
+  return msg;
+}
+
+function addTrace(items) {
+  if (!items || !items.length) return;
+  const div = document.createElement('div');
+  div.className = 'trace';
+  div.textContent = '→ ' + items.join('  ·  ');
+  chat.appendChild(div);
+  chat.scrollTop = chat.scrollHeight;
+}
+
+async function loadSkills() {
+  try {
+    const r = await fetch('/skills');
+    const data = await r.json();
+    if (!data.skills.length) {
+      skillsBar.textContent = 'No skills indexed.';
+      return;
+    }
+    skillsBar.textContent = 'Indexed skills:\n' +
+      data.skills.map(s => '  - ' + s.name + ': ' + s.description).join('\n');
+  } catch (e) {
+    skillsBar.textContent = 'Failed to load skills: ' + e.message;
+  }
+}
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const text = input.value.trim();
+  if (!text) return;
+  addMsg('user', text);
+  history.push({role: 'user', content: text});
+  input.value = '';
+  send.disabled = true;
+  const pending = addMsg('assistant', 'thinking...');
+  pending.classList.add('pending');
+  try {
+    const r = await fetch('/chat', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({history})
+    });
+    const data = await r.json();
+    pending.parentElement.remove();
+    addTrace(data.trace);
+    addMsg('assistant', data.reply || '(empty reply)');
+    history.push({role: 'assistant', content: data.reply || ''});
+  } catch (err) {
+    pending.textContent = '(error: ' + err.message + ')';
+    pending.classList.remove('pending');
+  } finally {
+    send.disabled = false;
+    input.focus();
+  }
+});
+
+loadSkills();
+</script>
+</body>
+</html>
