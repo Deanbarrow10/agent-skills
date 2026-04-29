@@ -83,6 +83,58 @@ If you want hot-reloading later, move `SKILLS = load_skill_index()` back inside 
 
 ---
 
+## How the model decides which skill to use
+
+This is the part that often surprises people: **there is no matching algorithm in `app.py`**. No keyword search, no embedding similarity, no regex, no rules engine. The decision is made entirely by **Claude itself**, using the same tool-use reasoning it uses for any other tool call.
+
+Here's the exact mechanism:
+
+1. **The server gives the model two things on every request:**
+   - A **system prompt** that lists each skill as `- <name>: <description>` (just those two fields — the body of `SKILL.md` is *not* sent yet).
+   - A **tool definition** called `load_skill(name)` that the model is allowed to call.
+
+2. **The model reads the user's message** and asks itself, internally: *"Does any of these skill descriptions describe what the user is asking for?"* This is a language-understanding step, not a string-matching step. So:
+   - `"write me a haiku about rain"` matches `haiku-writer` even though the description says "tiny poem" — the model understands they mean the same thing.
+   - `"can you do a 5-7-5 about my cat?"` also matches, even though the user never used the word "haiku".
+   - `"what's the capital of Japan?"` matches **nothing**, so the model just answers directly without calling any tool.
+
+3. **If the model finds a match, it emits a `tool_use` block** in its response with the skill's name. The server sees `stop_reason == "tool_use"`, looks up the skill body in the in-memory index, and returns it as a `tool_result`.
+
+4. **The model then writes its real reply**, now conditioned on the full instructions from `SKILL.md`. Because the body specifies an exact format ("3 lines, 5-7-5, ASCII frame"), the reply follows that format.
+
+### Why this works without explicit matching code
+
+It works because picking-the-right-tool *is already* a thing language models are good at. Claude's tool-use training generalises: from the model's perspective, a "skill" is just a tool whose schema happens to be a single `name` field, and the description tells it when to invoke it. Same machinery as deciding when to call `read_file` or `run_query` in any other agent setup.
+
+### What this means for you
+
+- **The `description` field is the entire signal.** The model never sees the body until *after* it has decided to load the skill. Treat the description like a trigger sentence — `"Use when the user asks for X"` is far more useful than a marketing-style title.
+- **It's robust to paraphrasing.** You don't need to enumerate every wording — the model handles synonyms, indirect requests, and follow-ups within a conversation.
+- **It degrades gracefully.** If nothing matches, Claude just doesn't call the tool. There's no forced fallback or false-positive routing.
+- **Disambiguation is the model's job.** If two skills have overlapping descriptions, the model usually picks the more specific one — but if your descriptions are ambiguous, it might pick wrong. Tighten the descriptions; don't add code.
+- **You can watch it happen live.** Every reply in the UI is preceded by a small grey trace line: `→ loaded skill: <name>` if a skill was used, `→ no skill loaded` if not. That's coming straight from the server's view of `stop_reason`.
+
+### A worked example
+
+User types:
+```
+i had eggs, spinach, and feta in my fridge — what should i make
+```
+
+Round 1 — server sends Claude:
+- system prompt with the 3 skill descriptions + the `load_skill` tool
+- user message above
+
+Claude's response: a `tool_use` block with `{"name": "recipe-suggester"}`. (It picked this one because the description says *"Suggest a recipe based on ingredients the user has on hand"* and the user listed ingredients.)
+
+Round 2 — server appends the assistant's tool-use block + a `tool_result` containing the body of `skills/recipe-suggester/SKILL.md`. Calls Claude again.
+
+Claude's response: a final text reply formatted exactly per the skill — `**Dish:** Greek-style spinach and feta omelette`, ingredients list, numbered steps, total time. The server returns that text plus `trace: ["loaded skill: recipe-suggester"]`.
+
+Two API round-trips, one filesystem read at startup, no matching code.
+
+---
+
 ## Project layout
 
 ```
