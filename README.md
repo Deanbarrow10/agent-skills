@@ -104,12 +104,21 @@ agent-skills/
 ## Setup
 
 ```bash
+# 1. install dependencies
 pip install -r requirements.txt
-export ANTHROPIC_API_KEY=sk-ant-...
+
+# 2. create your .env from the template and paste your Anthropic key into it
+cp .env.example .env
+# then open .env in your editor and replace `sk-ant-...` with your real key
+# (get one at https://console.anthropic.com/settings/keys)
+
+# 3. run the server
 python3 app.py
 ```
 
 Then open **http://127.0.0.1:5050** in your browser.
+
+> The app uses `python-dotenv` to load `ANTHROPIC_API_KEY` from `.env` on startup. The `.env` file is in `.gitignore`, so your key never ends up on GitHub. If you'd rather use a shell `export ANTHROPIC_API_KEY=...`, that works too — `load_dotenv()` won't override values already set in the environment.
 
 The page shows the indexed skills at the top so you can see what the agent has access to. Type a question and hit Send.
 

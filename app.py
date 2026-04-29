@@ -3,7 +3,10 @@ import os
 import re
 
 from anthropic import Anthropic
+from dotenv import load_dotenv
 from flask import Flask, jsonify, request, send_from_directory
+
+load_dotenv()
 
 app = Flask(__name__, static_folder="static")
 client = Anthropic()
